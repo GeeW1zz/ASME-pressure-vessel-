@@ -47,6 +47,8 @@ from dataclasses import dataclass, field, asdict
 from typing import Dict, List, Optional, Tuple
 from pathlib import Path
 
+from asme_materials import ASME_MATERIALS as MATERIALS, DENSITY
+
 # ── Third-party: matplotlib (required for drawing) ────────────────────────────
 try:
     import matplotlib
@@ -115,15 +117,6 @@ THICK_HEAD_P_RATIO  = 0.665   # P/(S·E) > this → thick spherical head
 MILL_UNDERTOL_IN = 0.01       # inches
 MILL_UNDERTOL_MM = 0.25       # mm
 
-# Density (lb/in³) for common materials
-DENSITY = {
-    "carbon_steel":    0.284,  # lb/in³  (~7,850 kg/m³)
-    "low_alloy_steel": 0.284,
-    "stainless_304":   0.290,
-    "stainless_316":   0.290,
-    "duplex_ss":       0.280,
-}
-
 # SI conversion constants
 PSI_TO_MPA   = 6.894757e-3
 MPA_TO_PSI   = 1.0 / PSI_TO_MPA
@@ -141,170 +134,12 @@ LB_IN3_TO_KG_M3 = 27679.9
 # Values are representative — always verify against the current ASME II-D tables
 # for your specific heat/product form before use in a Code-stamped vessel.
 #
-# Format:  spec → {temp_F: S_div2_psi, ...}
-# The dict also carries UTS_psi, Sy_RT_psi, density_key, notes.
+# ASME II-D allowable stresses (S) vs temperature (°F).
+# Defined externally in asme_materials.py (imported above).
+# Verify against current ASME II-D tables before Code-stamped use.
 
-MATERIALS: Dict[str, dict] = {
-    # ── Carbon steels ────────────────────────────────────────────────────────
-    "SA-516-70": {
-        "description": "C-Mn Steel Plate, Grade 70  (most common PV material)",
-        "UTS_psi":  70_000,
-        "Sy_RT_psi": 38_000,
-        "density_key": "carbon_steel",
-        "impact_exempt_min_temp_F": -20,   # MDMT without impact test (typical)
-        "weld_preheat_req": True,
-        "S_div2": {          # Div. 2 Table 5A (psi)
-            -20: 23_333, 100: 23_333, 200: 23_333, 300: 23_333,
-            400: 22_500, 500: 21_300, 600: 19_400, 650: 18_200,
-            700: 16_600, 750: 14_700,
-        },
-        "S_div1": {          # Div. 1 Table 1A (psi) — shown for comparison
-            -20: 17_500, 100: 17_500, 200: 17_500, 300: 17_500,
-            400: 17_500, 500: 16_600, 600: 14_800, 650: 13_800,
-            700: 12_600, 750: 11_200,
-        },
-    },
-    "SA-516-60": {
-        "description": "C-Mn Steel Plate, Grade 60",
-        "UTS_psi":  60_000,
-        "Sy_RT_psi": 32_000,
-        "density_key": "carbon_steel",
-        "impact_exempt_min_temp_F": -20,
-        "weld_preheat_req": True,
-        "S_div2": {
-            -20: 20_000, 100: 20_000, 200: 20_000, 300: 20_000,
-            400: 19_600, 500: 18_500, 600: 17_000, 700: 14_400,
-        },
-        "S_div1": {
-            -20: 15_000, 100: 15_000, 200: 15_000, 300: 15_000,
-            400: 14_800, 500: 14_200, 600: 13_000, 700: 11_000,
-        },
-    },
-    "SA-537-CL1": {
-        "description": "Heat-treated C-Mn-Si Steel Plate, Class 1",
-        "UTS_psi":  70_000,
-        "Sy_RT_psi": 50_000,
-        "density_key": "carbon_steel",
-        "impact_exempt_min_temp_F": -20,
-        "weld_preheat_req": True,
-        "S_div2": {
-            -20: 29_167, 100: 29_167, 200: 27_800, 300: 26_500,
-            400: 25_500, 500: 24_200, 600: 22_600,
-        },
-        "S_div1": {
-            -20: 21_700, 100: 21_700, 200: 20_700, 300: 19_700,
-            400: 19_000, 500: 18_000, 600: 16_800,
-        },
-    },
-    # ── Low-alloy steels ─────────────────────────────────────────────────────
-    "SA-387-11-CL2": {
-        "description": "1¼Cr-½Mo Alloy Steel Plate, Class 2  (high-temp service)",
-        "UTS_psi":  75_000,
-        "Sy_RT_psi": 60_000,
-        "density_key": "low_alloy_steel",
-        "impact_exempt_min_temp_F": -20,
-        "weld_preheat_req": True,
-        "S_div2": {
-            100: 29_200, 300: 28_600, 400: 28_000, 500: 27_500,
-            600: 26_700, 700: 25_300, 800: 23_000, 900: 18_600,
-            950: 15_000, 1000: 11_200,
-        },
-        "S_div1": {
-            100: 21_700, 300: 21_200, 400: 20_800, 500: 20_400,
-            600: 19_800, 700: 18_800, 800: 17_100, 900: 13_800,
-        },
-    },
-    "SA-387-22-CL2": {
-        "description": "2¼Cr-1Mo Alloy Steel Plate, Class 2  (high-temp/H₂ service)",
-        "UTS_psi":  75_000,
-        "Sy_RT_psi": 60_000,
-        "density_key": "low_alloy_steel",
-        "impact_exempt_min_temp_F": -20,
-        "weld_preheat_req": True,
-        "S_div2": {
-            100: 29_200, 400: 28_700, 500: 28_200, 600: 27_600,
-            700: 26_800, 800: 25_300, 900: 22_000, 1000: 16_400,
-            1050: 12_200, 1100: 8_900,
-        },
-        "S_div1": {
-            100: 21_700, 400: 21_300, 500: 20_900, 600: 20_500,
-            700: 19_900, 800: 18_800, 900: 16_400, 1000: 12_200,
-        },
-    },
-    # ── Austenitic stainless steels ──────────────────────────────────────────
-    "SA-240-304": {
-        "description": "Type 304 Austenitic SS Plate  (general corrosion service)",
-        "UTS_psi":  75_000,
-        "Sy_RT_psi": 30_000,
-        "density_key": "stainless_304",
-        "impact_exempt_min_temp_F": -425,  # no MDMT limit for austenitic SS
-        "weld_preheat_req": False,
-        "S_div2": {
-            -325: 20_000, 100: 20_000, 200: 18_500, 300: 17_700,
-            400: 17_000, 500: 16_600, 600: 16_300, 700: 15_900,
-            800: 15_500, 900: 14_800, 1000: 13_600, 1100: 11_200,
-            1200: 8_000, 1300: 5_500, 1500: 2_000,
-        },
-        "S_div1": {
-            -325: 16_700, 100: 16_700, 200: 15_400, 300: 14_700,
-            400: 14_200, 500: 13_800, 600: 13_600, 700: 13_200,
-            800: 12_900, 900: 12_400, 1000: 11_300, 1100: 9_300,
-        },
-    },
-    "SA-240-316L": {
-        "description": "Type 316L Low-Carbon SS Plate  (chloride / acid service)",
-        "UTS_psi":  70_000,
-        "Sy_RT_psi": 25_000,
-        "density_key": "stainless_316",
-        "impact_exempt_min_temp_F": -425,
-        "weld_preheat_req": False,
-        "S_div2": {
-            -325: 16_700, 100: 16_700, 200: 15_600, 300: 14_900,
-            400: 14_400, 500: 14_100, 600: 13_900, 700: 13_700,
-            800: 13_500, 900: 13_000, 1000: 11_700,
-        },
-        "S_div1": {
-            -325: 14_200, 100: 14_200, 200: 13_300, 300: 12_700,
-            400: 12_200, 500: 12_000, 600: 11_800, 700: 11_600,
-            800: 11_400, 900: 11_000, 1000: 9_800,
-        },
-    },
-    "SA-240-317L": {
-        "description": "Type 317L SS Plate  (higher Mo for better corrosion resistance)",
-        "UTS_psi":  75_000,
-        "Sy_RT_psi": 30_000,
-        "density_key": "stainless_316",
-        "impact_exempt_min_temp_F": -425,
-        "weld_preheat_req": False,
-        "S_div2": {
-            100: 20_000, 200: 18_600, 300: 17_900, 400: 17_300,
-            500: 16_800, 600: 16_500, 700: 16_100, 800: 15_700,
-        },
-        "S_div1": {
-            100: 16_700, 200: 15_500, 300: 14_900, 400: 14_400,
-            500: 14_000, 600: 13_800, 700: 13_400, 800: 13_100,
-        },
-    },
-    # ── Duplex stainless ─────────────────────────────────────────────────────
-    "SA-240-2205": {
-        "description": "Duplex 2205 SS Plate (high strength + corrosion resistance)",
-        "UTS_psi":  95_000,
-        "Sy_RT_psi": 65_000,
-        "density_key": "duplex_ss",
-        "impact_exempt_min_temp_F": -60,
-        "weld_preheat_req": False,
-        "S_div2": {
-            100: 33_400, 200: 31_600, 300: 30_200, 400: 29_000,
-            500: 28_000, 600: 27_000, 700: 25_600,
-        },
-        "S_div1": {
-            100: 26_700, 200: 25_200, 300: 24_100, 400: 23_200,
-            500: 22_400, 600: 21_600, 700: 20_500,
-        },
-    },
-}
 
-# ═════════════════════════════════════════════════════════════════════════════
+# ════════════════════════════════════════════════════════════════════════════
 # SECTION 3 — DATA STRUCTURES
 # ═════════════════════════════════════════════════════════════════════════════
 
